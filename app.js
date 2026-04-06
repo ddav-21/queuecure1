@@ -1,4 +1,8 @@
 ﻿const { useEffect, useMemo, useState } = React;
+const motionApi = window.framerMotion || null;
+const MotionDiv = motionApi ? motionApi.motion.div : 'div';
+const MotionArticle = motionApi ? motionApi.motion.article : 'article';
+const MotionButton = motionApi ? motionApi.motion.button : 'button';
 
 const API = {
   get: async (url) => {
@@ -186,6 +190,28 @@ function HomePage({ onBookNow, onGoAuth }) {
   );
 }
 
+function AppointmentSlotCard({ slot, selectedSlot, onSlotSelect, index }) {
+  const isBooked = slot.isBooked || !slot.isOpen;
+  const isActive = selectedSlot === slot.timeSlot;
+
+  return (
+    <MotionButton
+      type="button"
+      className={`slot-card ${isBooked ? 'booked' : 'available'} ${isActive ? 'picked' : ''}`}
+      disabled={isBooked}
+      onClick={() => !isBooked && onSlotSelect(slot.timeSlot)}
+      initial={{ opacity: 0, y: 18 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.4, delay: index * 0.06 }}
+    >
+      <span className="slot-gradient-line" aria-hidden="true" />
+      {!isBooked ? <span className="pulse-dot" aria-hidden="true" /> : null}
+      <span className="slot-time">{slot.timeSlot}</span>
+      <span className="slot-state">{isBooked ? 'Booked' : 'Available'}</span>
+    </MotionButton>
+  );
+}
+
 function BookingCalendar({ selectedDate, onDateChange, slots, onSlotSelect, selectedSlot }) {
   const today = new Date();
   const days = [...Array(7).keys()].map((offset) => plusDays(today, offset));
@@ -205,23 +231,18 @@ function BookingCalendar({ selectedDate, onDateChange, slots, onSlotSelect, sele
           );
         })}
       </div>
-      <div className="slot-grid">
-        {slots.map((slot) => {
-          const locked = !slot.isOpen || slot.isBooked;
-          const active = selectedSlot === slot.timeSlot;
-          return (
-            <button
-              key={slot.timeSlot}
-              className={`slot-pill ${locked ? 'locked' : ''} ${active ? 'picked' : ''}`}
-              disabled={locked}
-              onClick={() => !locked && onSlotSelect(slot.timeSlot)}
-            >
-              <span>{slot.timeSlot}</span>
-              <small>{!slot.isOpen ? 'Closed' : slot.isBooked ? 'Booked' : 'Open'}</small>
-            </button>
-          );
-        })}
-      </div>
+
+      <MotionDiv className="slot-card-grid" initial="hidden" animate="visible">
+        {slots.map((slot, index) => (
+          <AppointmentSlotCard
+            key={slot.timeSlot}
+            slot={slot}
+            selectedSlot={selectedSlot}
+            onSlotSelect={onSlotSelect}
+            index={index}
+          />
+        ))}
+      </MotionDiv>
     </div>
   );
 }
@@ -412,11 +433,21 @@ function pickSection(rows, label) {
   return found ? found.value : 'Not provided yet.';
 }
 
+function libraryIcon(category) {
+  const label = String(category || '').toLowerCase();
+  if (label.includes('injur')) return '🩹';
+  if (label.includes('hygiene') || label.includes('skin')) return '🧼';
+  if (label.includes('mental')) return '🧠';
+  if (label.includes('respir') || label.includes('viral')) return '🌡️';
+  return '💙';
+}
+
 function LibrarySection() {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const [categories, setCategories] = useState([]);
   const [articles, setArticles] = useState([]);
+  const [expanded, setExpanded] = useState({});
 
   const load = async (q, cat) => {
     const params = new URLSearchParams();
@@ -435,8 +466,9 @@ function LibrarySection() {
     <section className="container block">
       <div className="section-head">
         <h2>Health Library</h2>
-        <p>Each article is designed for a two-minute read with clear nurse triggers.</p>
+        <p>Easy-to-scan bento cards for students and clients.</p>
       </div>
+
       <div className="library-tools card">
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by symptom or topic" />
         <select value={category} onChange={(event) => setCategory(event.target.value)}>
@@ -446,47 +478,59 @@ function LibrarySection() {
         <button className="secondary" onClick={() => load(query, category)}>Search</button>
       </div>
 
-      <div className="library-grid">
-        {articles.map((article) => (
-          <article className="card library-card bento-card" key={article.id}>
-            <p className="tag">{article.category}</p>
-            <h3>{article.title}</h3>
-            {(() => {
-              const rows = sectionize(article.contentBody);
-              return (
-                <div className="bento-grid">
-                  <div className="bento-item bento-overview">
-                    <strong>Overview</strong>
-                    <p>{pickSection(rows, 'overview')}</p>
-                  </div>
-                  <div className="bento-item">
-                    <strong>What to Expect</strong>
-                    <p>{pickSection(rows, 'what to expect')}</p>
-                  </div>
-                  <div className="bento-item">
-                    <strong>Dorm Care</strong>
-                    <p>{pickSection(rows, 'dorm care')}</p>
-                  </div>
-                  <div className="bento-item">
-                    <strong>Nurse Trigger</strong>
-                    <p>{pickSection(rows, 'nurse trigger')}</p>
-                  </div>
-                  <div className="bento-item bento-red-flag">
-                    <strong>Red Flag - Seek Immediate Help</strong>
-                    <p>{pickSection(rows, 'red flag')}</p>
-                  </div>
+      <MotionDiv className="library-grid bento-layout" initial="hidden" animate="visible">
+        {articles.map((article, index) => {
+          const rows = sectionize(article.contentBody);
+          const overview = pickSection(rows, 'overview');
+          const expectText = pickSection(rows, 'what to expect');
+          const dormCare = pickSection(rows, 'dorm care');
+          const nurseTrigger = pickSection(rows, 'nurse trigger');
+          const redFlag = pickSection(rows, 'red flag');
+          const isExpanded = !!expanded[article.id];
+
+          return (
+            <MotionArticle
+              key={article.id}
+              className="card library-card bento-card"
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, delay: index * 0.06 }}
+            >
+              <span className="slot-gradient-line" aria-hidden="true" />
+
+              <div className="library-head">
+                <div className="lib-icon" aria-hidden="true">{libraryIcon(article.category)}</div>
+                <div>
+                  <h3>{article.title}</h3>
+                  <p className="snippet-2">{overview}</p>
                 </div>
-              );
-            })()}
-            {article.sourceName ? (
-              <div className="article-row source-row">
-                <strong>Source:</strong>
-                <p className="source">{article.sourceName}</p>
               </div>
-            ) : null}
-          </article>
-        ))}
-      </div>
+
+              {isExpanded ? (
+                <div className="bento-grid">
+                  <div className="bento-item"><strong>What to Expect</strong><p>{expectText}</p></div>
+                  <div className="bento-item"><strong>Dorm Care</strong><p>{dormCare}</p></div>
+                  <div className="bento-item"><strong>Nurse Trigger</strong><p>{nurseTrigger}</p></div>
+                  <div className="bento-item bento-red-flag"><strong>Red Flag</strong><p>{redFlag}</p></div>
+                </div>
+              ) : null}
+
+              <div className="lib-footer-row">
+                <div className="pill-row">
+                  <span className="pill">{article.category}</span>
+                  <span className="pill">Clinic Guide</span>
+                </div>
+                <button
+                  className="read-more"
+                  onClick={() => setExpanded((prev) => ({ ...prev, [article.id]: !prev[article.id] }))}
+                >
+                  {isExpanded ? 'Show Less' : 'Read More'}
+                </button>
+              </div>
+            </MotionArticle>
+          );
+        })}
+      </MotionDiv>
     </section>
   );
 }
@@ -671,3 +715,6 @@ function App() {
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+
+
+
